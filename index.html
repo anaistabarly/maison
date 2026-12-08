@@ -52,11 +52,11 @@ input,select,textarea,button{font-size:16px}button,select{min-height:44px}
 .task small{margin-left:6px}
 .top-tabs{position:fixed;left:0;right:0;bottom:0;z-index:5;margin:0;justify-content:space-around;flex-wrap:nowrap;padding:8px 8px calc(env(safe-area-inset-bottom) + 8px);background:#fffdfb;border-top:3px solid #ffcc38}
 .top-tabs button{flex:1;margin:0!important}
-#homeBtn{display:none!important}#progBar{width:100%;height:16px;accent-color:#a52661}
+#homeBtn{display:none!important}@keyframes blink{50%{opacity:.3}}#reminderBanner.blink{animation:blink 1s step-end infinite;background:#ffe14d;font-weight:700}@media(prefers-reduced-motion:reduce){#reminderBanner.blink{animation:none}}#progBar{width:100%;height:16px;accent-color:#a52661}
 }</style></head><body>
 <main><header><div><div class="title">Agenda partagé · S &amp; A</div><h1>À la maison</h1><p id="period"></p></div><nav class="top-tabs screen" aria-label="Navigation"><button id="homeTab" aria-controls="todayPane">Aujourd’hui</button><button id="settingsTab" aria-controls="settingsPane">Réglages</button><button id="pastTab" aria-controls="listPane">Jours passés</button></nav></header>
 <div class="screen viewbar"><label class="field">Tâches à afficher<select id="personView"><option value="all">Les deux · S et A</option><option value="S">S uniquement</option><option value="A">A uniquement</option></select></label><button id="homeBtn" hidden>Revenir à aujourd’hui</button><button id="syncBtn" class="screen">⚪ Synchro</button><button id="undoBtn" hidden>↶ Annuler</button></div><section class="screen" id="settingsPane" hidden><h2>Réglages</h2><section class="panel tools screen"><label class="field">Du<input type="date" id="start"></label><label class="field">Au<input type="date" id="end"></label><small id="saved" role="status"></small></section>
-<details open><summary>Rappels des tâches</summary><div class="tools"><label class="field">Heure du rappel<input id="reminderTime" type="time" required></label><button id="notifyBtn">Autoriser les notifications</button></div><p class="help" id="notifyStatus" role="status"></p><p class="help">Le rappel concerne les personnes affichées. Gardez le planning ouvert pour le recevoir. À la réouverture, le planning vérifie les tâches restantes.</p></details>
+<details open><summary>Rappels des tâches</summary><div class="tools"><label class="field">Heure du rappel<input id="reminderTime" type="time" required></label><label class="field">Son et clignotement<select id="alertMode"><option value="on">Activés</option><option value="off">Désactivés</option></select></label><button id="notifyBtn">Autoriser les notifications</button></div><p class="help" id="notifyStatus" role="status"></p><p class="help">Le rappel concerne les personnes affichées. Gardez le planning ouvert pour le recevoir. À la réouverture, le planning vérifie les tâches restantes.</p></details>
 <details><summary>Organisation des routines</summary><div class="tools"><label class="field">Arrosage de A<select id="water"><option value="0">Dimanche</option><option value="6">Samedi</option></select></label><label class="field">Draps · week-end éligible<select id="slot"><option value="1">Premier</option><option value="2">Deuxième si possible</option></select></label><label class="field">Évier de S · week-end de présence<select id="sink"><option value="1">Premier</option><option value="2">Deuxième si possible</option></select></label><label class="field">Balai-serpillière de S<select id="floor"><option value="even">Mois pairs</option><option value="odd">Mois impairs</option></select></label><label class="field">Alternance des repas depuis septembre<select id="chef"><option value="S">S commence</option><option value="A">A commence</option></select></label></div><p class="help">Les réglages portent sur l’année du calendrier. Les gestes cochés et les modifications individuelles sont conservés. Pour les draps, S utilise un week-end complet à la maison et A un week-end entièrement bleu. Si le deuxième manque, le premier est retenu.</p><p>Pour le lave-vaisselle, A et S alternent les cycles tous les deux à trois jours. La même personne lance le cycle et vide la machine après le lavage. Si S est absente, A prend le relais. Les repas alternent les jours de présence de S. La cuisine et son rangement se cochent ensemble. A lance et étend sa lessive chaque samedi, puis la plie et la range le dimanche. Le balai et la serpillière alternent chaque mois entre S et A. Pour l’évier, le passage de A suit celui de S de 14 jours.</p></details>
 <details><summary>Présentation et sauvegarde</summary><div class="tools"><label class="field">Couleur de S<input type="color" id="s"></label><label class="field">Couleur de A<input type="color" id="a"></label><label class="field">Police du texte<select id="font"><option value="system-ui">Système</option><option>Georgia</option><option>Verdana</option></select></label><label class="field" hidden>Impression<select id="orient"><option value="portrait">Portrait</option><option value="landscape">Paysage</option></select></label><label class="field" hidden>Corps<select id="pt"><option value="8">8 points</option><option value="9">9 points</option><option value="10">10 points</option></select></label><label class="field">Espacement à l’écran<select id="density"><option value="normal">Confortable</option><option value="compact">Compact</option></select></label></div><p class="help">Le JSON conserve toute la période, les pointages et les réglages. Pour changer d’appareil, exportez puis importez cette sauvegarde.</p><div class="tools"><button id="exportBtn">Exporter en JSON</button><button id="importBtn">Importer un JSON</button><input hidden type="file" id="file" accept=".json,application/json"></div></details>
 
@@ -218,15 +218,16 @@ function computeRewards(){
   const byDate=new Map();
   for(const r of state.rows){
    if(r.who!=='S et A'&&r.who!==p)continue;
-   if(!byDate.has(r.date))byDate.set(r.date,[]);
-   byDate.get(r.date).push(r);
+   const k=r.carriedFrom||r.date;if(!byDate.has(k))byDate.set(k,[]);
+   byDate.get(k).push(r);
   }
   let stars=0,gifts=0,good=0,bad=0;
   for(const d of all){
    if(d<firstTrackedDay||d>today)continue;
    const rows=byDate.get(d);
    if(!rows||!rows.length)continue;
-   if(rows.every(r=>r.done)){
+   if(d===today&&!rows.every(r=>r.done))continue;
+   if(rows.every(r=>r.done&&!r.carriedFrom)){
     good++;bad=0;
     if(good===5){stars++;good=0;if(stars>=5){gifts++;stars=0}}
    }else{
@@ -234,7 +235,7 @@ function computeRewards(){
     if(bad===2){if(stars>0)stars--;bad=0}
    }
   }
-  out[p]={stars,gifts,visible:gifts>0&&stars<2};
+  out[p]={stars,gifts,good,visible:gifts>0&&stars<2};
  }
  return out;
 }
@@ -245,7 +246,7 @@ function renderStars(){
  for(const p of ['S','A']){
   const line=el('div',undefined,'task');
   line.append(badge(p));
-  line.append(el('span','★'.repeat(r[p].stars)+'☆'.repeat(5-r[p].stars)+(r[p].visible?'　🎁':'')));
+  line.append(el('span','★'.repeat(r[p].stars)+'☆'.repeat(5-r[p].stars)+(r[p].visible?'　🎁':'')+'　· série '+r[p].good+'/5'));
   $('starsBox').append(line);
  }
  $('starsGifts').textContent='Cadeaux gagnés au total · S : '+r.S.gifts+'　·　A : '+r.A.gifts;
@@ -412,9 +413,11 @@ function refreshReminder(){
  if(banner.hidden)return;
  const msg=remaining.length===1?'Il reste une tâche à cocher.':'Il reste '+remaining.length+' tâches à cocher.';
  banner.textContent=msg+' '+remaining.slice(0,3).map(r=>r.who+' · '+r.name).join(' / ')+(remaining.length>3?'…':'');
+ const alertOn=(localStorage.getItem('maison.alert')||'on')==='on';banner.classList.toggle('blink',alertOn);
+ const bt=today+'|'+time;if(alertOn&&localStorage.getItem('maison.beep')!==bt){localStorage.setItem('maison.beep',bt);beep()}
  const token=today+'|'+personView+'|'+time;
  if(allowed&&state.lastReminder!==token){
-  try{new Notification('À la maison · Rappel',{body:banner.textContent,tag:'maison-taches'});state.lastReminder=token;save()}catch{$('notifyStatus').textContent='Ce navigateur affiche le rappel uniquement dans le planning.'}
+  try{navigator.serviceWorker.ready.then(r=>r.showNotification('À la maison · Rappel',{body:banner.textContent,tag:'maison-taches',icon:'icon-192.png'}));state.lastReminder=token;save()}catch{$('notifyStatus').textContent='Ce navigateur affiche le rappel uniquement dans le planning.'}
  }
 }
 $('reminderTime').onchange=()=>{if($('reminderTime').value){state.reminderTime=$('reminderTime').value;save()}refreshReminder()};
@@ -425,6 +428,9 @@ $('notifyBtn').onclick=async()=>{
 setInterval(()=>{refreshDay();refreshReminder()},30000);
 atMidnight();window.addEventListener('pageshow',refreshDay);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshDay();refreshReminder()}});
+let actx;addEventListener('pointerdown',()=>{try{actx??=new (window.AudioContext||webkitAudioContext)();actx.resume?.()}catch{}});
+function beep(){try{if(!actx)return;const o=actx.createOscillator(),g=actx.createGain();o.connect(g);g.connect(actx.destination);o.frequency.value=880;g.gain.value=.25;o.start();o.stop(actx.currentTime+.7)}catch{}}
+$('alertMode').value=localStorage.getItem('maison.alert')||'on';$('alertMode').onchange=()=>{localStorage.setItem('maison.alert',$('alertMode').value);refreshReminder()};
 $('homeTab').onclick=()=>showPane('home');
 $('undoBtn').onclick=()=>{if(!lastUndo)return;Object.assign(lastUndo.r,lastUndo.p,{u:Date.now()});lastUndo=null;$('undoBtn').hidden=true;save();render()};
 render();
