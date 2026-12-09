@@ -52,7 +52,7 @@ input,select,textarea,button{font-size:16px}button,select{min-height:44px}
 .task small{margin-left:6px}
 .top-tabs{position:fixed;left:0;right:0;bottom:0;z-index:5;margin:0;justify-content:space-around;flex-wrap:nowrap;padding:8px 8px calc(env(safe-area-inset-bottom) + 8px);background:#fffdfb;border-top:3px solid #ffcc38}
 .top-tabs button{flex:1;margin:0!important}
-#homeBtn{display:none!important}@keyframes blink{50%{opacity:.3}}#reminderBanner.blink{animation:blink 1s step-end infinite;background:#ffe14d;font-weight:700}@media(prefers-reduced-motion:reduce){#reminderBanner.blink{animation:none}}#progBar{width:100%;height:16px;accent-color:#a52661}
+.late-box{background:#fff59a;border:3px solid #ff9f00;border-radius:18px;padding:12px;margin-bottom:14px}#homeBtn{display:none!important}@keyframes blink{50%{opacity:.3}}#reminderBanner.blink{animation:blink 1s step-end infinite;background:#ffe14d;font-weight:700}@media(prefers-reduced-motion:reduce){#reminderBanner.blink{animation:none}}#progBar{width:100%;height:16px;accent-color:#a52661}
 }</style></head><body>
 <main><header><div><div class="title">Agenda partagé · S &amp; A</div><h1>À la maison</h1><p id="period"></p></div><nav class="top-tabs screen" aria-label="Navigation"><button id="homeTab" aria-controls="todayPane">Aujourd’hui</button><button id="settingsTab" aria-controls="settingsPane">Réglages</button><button id="pastTab" aria-controls="listPane">Jours passés</button></nav></header>
 <div class="screen viewbar"><label class="field">Tâches à afficher<select id="personView"><option value="all">Les deux · S et A</option><option value="S">S uniquement</option><option value="A">A uniquement</option></select></label><button id="homeBtn" hidden>Revenir à aujourd’hui</button><button id="syncBtn" class="screen">⚪ Synchro</button><button id="undoBtn" hidden>↶ Annuler</button></div><section class="screen" id="settingsPane" hidden><h2>Réglages</h2><section class="panel tools screen"><label class="field">Du<input type="date" id="start"></label><label class="field">Au<input type="date" id="end"></label><small id="saved" role="status"></small></section>
@@ -80,7 +80,7 @@ const monthName=m=>format(m+'-01',{month:'long',year:'numeric'});
 const days=calendar.home.filter(d=>dow(d)!==3 && !(d>='2027-02-06'&&d<='2027-02-21') && !(d>='2027-04-03'&&d<='2027-04-18'));
 // Règles familiales : les dates de A sont indépendantes de la présence de S.
 const home=new Set(days), blue=new Set(calendar.blue);
-const firstTrackedDay='2026-12-07';
+const firstTrackedDay='2026-12-08';
 const first='2026-09-01',last='2027-08-31';
 const all=[];for(let d=first;d<=last;d=plus(d,1))all.push(d);
 const key='agenda.maison.satine.v3',members=['S','A','S et A'];
@@ -284,7 +284,7 @@ function taskLine(r,print){
 }
 function dayCard(d,print){
  const card=el('article');card.append(el('h3',caption(d)+(home.has(d)?' · S à la maison':' · A')));
- const daily=state.rows.filter(r=>r.date===d&&matchesPerson(r));
+ const daily=state.rows.filter(r=>r.date===d&&matchesPerson(r)&&!(r.carriedFrom&&d===today&&!print));
  for(const who of ['A','S','S et A']){
   const tasks=daily.filter(r=>r.who===who);if(!tasks.length)continue;
   const heading=el('h4',who==='S et A'?'Ensemble · S et A':'Tâches de '+who,'group-title');card.append(heading);
@@ -293,6 +293,13 @@ function dayCard(d,print){
  if(print){const extra=el('div','□  En plus','line');card.append(extra)}
  else {const b=el('button','＋ Tâche libre','free');b.onclick=()=>openEditor(d);card.append(b);const blank=el('div',undefined,'blank-note');blank.setAttribute('aria-label','Case libre pour une tâche manuscrite');blank.append(el('span','□'));card.append(blank)}
  return card;
+}
+// Bloc « En retard » : toutes les tâches reportées à aujourd'hui, pour S et A, quel que soit le filtre.
+function lateBox(){
+ const late=state.rows.filter(r=>r.carriedFrom&&r.date===today);if(!late.length)return null;
+ const box=el('article',undefined,'late-box');box.append(el('h3','⚠ En retard · '+late.filter(r=>!r.done).length+' à faire'));
+ for(const who of ['A','S','S et A']){const t=late.filter(r=>r.who===who);if(!t.length)continue;box.append(el('h4',who==='S et A'?'Ensemble · S et A':'Tâches de '+who,'group-title'));for(const r of t)box.append(taskLine(r,false))}
+ return box;
 }
 function progress(){const t=state.rows.filter(r=>r.date===today&&matchesPerson(r)),n=t.filter(r=>r.done).length;$('progBar').max=Math.max(1,t.length);$('progBar').value=n;$('prog').textContent=t.length?n+' / '+t.length+' tâches faites aujourd’hui':'';}
 function updateStats(){progress();
@@ -314,9 +321,10 @@ function carryOver(){
  }
  const nextForS=days.find(d=>d>=today&&d<=state.end&&!(dow(d)===5&&blue.has(plus(d,1))));
  const nextForA=dow(today)===3?plus(today,1):today;
+ for(const row of state.rows)if(!row.done&&row.carriedFrom&&row.date>today){row.date=today;row.u=Date.now();changed=true}
  for(const row of state.rows){
-  if(row.done||row.date<firstTrackedDay||row.date<state.start||row.date>=today)continue;
-  const next=row.who==='A'?nextForA:nextForS;
+  if(row.done||row.date<firstTrackedDay||row.date>=today)continue;
+  const next=today;
   if(!next||next>state.end)continue;
   row.carriedFrom??=row.date;
   row.date=next;row.u=Date.now();
@@ -340,7 +348,7 @@ function render(){
  $('futureToggle').setAttribute('aria-expanded',String(futureOpen));$('monthList').hidden=!past&&!futureOpen;
  if(view==='home'){
   const card=el('article');card.append(el('h3',caption(today)),el('p',inRange(today,state.start,state.end)?'Aucune tâche prévue aujourd’hui pour cette sélection.':'Aujourd’hui se situe en dehors de la période choisie dans Réglages.'));
-  $('currentDay').replaceChildren(selected.includes(today)?dayCard(today,false):card);
+  const lb=lateBox();$('currentDay').replaceChildren(...(lb?[lb]:[]),selected.includes(today)?dayCard(today,false):card);
  }
  for(const id of ['start','end','s','a','font','orient','density'])$(id).value=state[id];
  document.body.classList.toggle('compact',state.density==='compact');
